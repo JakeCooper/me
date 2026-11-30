@@ -391,7 +391,7 @@ const server = Bun.serve({
         const html = await response.text();
         
         // Extract the team section specifically
-        const teamSectionMatch = html.match(/<section[^>]*class="[^"]*text-center[^"]*"[^>]*>[\s\S]*?<p[^>]*>Meet the train crew<[\s\S]*?<\/section>/i);
+        const teamSectionMatch = html.match(/Meet the train crew<[\s\S]*?<\/section>/i);
         
         if (teamSectionMatch) {
           const teamSection = teamSectionMatch[0];
@@ -421,8 +421,8 @@ const server = Bun.serve({
           
           const count = uniqueNames.size;
           
-          // Sanity check - Railway team should be between 20-50 people
-          if (count >= 20 && count <= 50) {
+          // Sanity check - we must have found at least one person
+          if (count > 0) {
             return new Response(JSON.stringify({ count }), {
               headers: { 'Content-Type': 'application/json' }
             });
