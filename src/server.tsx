@@ -300,6 +300,61 @@ async function getAllCounts(): Promise<RegionState[]> {
 
 let BUILD_TIMESTAMP = Date.now();
 
+// Railway team count, scraped from railway.com/about and cached in memory
+const TEAM_COUNT_FALLBACK = 32;
+const TEAM_COUNT_TTL_MS = 10 * 60 * 1000;
+let teamCountCache: { count: number; fetchedAt: number } | null = null;
+let teamCountInflight: Promise<number> | null = null;
+
+async function scrapeTeamCount(): Promise<number> {
+  const response = await fetch('https://railway.com/about', { signal: AbortSignal.timeout(5000) });
+  if (!response.ok) {
+    throw new Error(`HTTP ${response.status}: ${response.statusText}`);
+  }
+  const html = await response.text();
+  const section = html.match(/Meet the train crew<[\s\S]*?<\/section>/i)?.[0];
+  if (!section) throw new Error('Team section not found');
+
+  const names = new Set<string>();
+  for (const match of section.matchAll(/alt="([^"]+)"/g)) {
+    const name = match[1];
+    if (
+      name &&
+      !name.includes('aria-hidden') &&
+      !name.includes('Could be you') &&
+      name !== 'Percy' && // Railway mascot
+      !name.toLowerCase().includes('placeholder') &&
+      !name.toLowerCase().includes('logo') &&
+      !name.toLowerCase().includes('icon') &&
+      !name.startsWith('Image of') // investors/advisors
+    ) {
+      names.add(name);
+    }
+  }
+  if (names.size === 0) throw new Error('No team members found');
+  return names.size;
+}
+
+// Returns the cached count immediately when fresh; refreshes in the background when stale
+async function getTeamCount(): Promise<number> {
+  const now = Date.now();
+  const stale = !teamCountCache || now - teamCountCache.fetchedAt > TEAM_COUNT_TTL_MS;
+  if (stale && !teamCountInflight) {
+    teamCountInflight = scrapeTeamCount()
+      .then((count) => {
+        teamCountCache = { count, fetchedAt: Date.now() };
+        return count;
+      })
+      .catch((error) => {
+        console.error('Error fetching Railway team count:', error);
+        return teamCountCache?.count ?? TEAM_COUNT_FALLBACK;
+      })
+      .finally(() => { teamCountInflight = null; });
+  }
+  if (teamCountCache) return teamCountCache.count;
+  return teamCountInflight ?? TEAM_COUNT_FALLBACK;
+}
+
 // Get cached client bundle
 async function getClientBundle() {
   if (!clientBundle || process.env.NODE_ENV !== 'production') {
@@ -380,66 +435,9 @@ const server = Bun.serve({
 
     // Handle Railway team count API
     if (url.pathname === '/api/railway-team-count') {
-      try {
-        // Fetch the Railway about page
-        const response = await fetch('https://railway.com/about');
-        
-        if (!response.ok) {
-          throw new Error(`HTTP ${response.status}: ${response.statusText}`);
-        }
-        
-        const html = await response.text();
-        
-        // Extract the team section specifically
-        const teamSectionMatch = html.match(/Meet the train crew<[\s\S]*?<\/section>/i);
-        
-        if (teamSectionMatch) {
-          const teamSection = teamSectionMatch[0];
-          
-          // Extract all alt attributes from images in the team section
-          const altMatches = teamSection.match(/alt="([^"]+)"/g) || [];
-          const uniqueNames = new Set();
-          
-          for (const altMatch of altMatches) {
-            const name = altMatch.match(/alt="([^"]+)"/)?.[1];
-            if (name && 
-                name !== '' && 
-                !name.includes('aria-hidden') &&
-                !name.includes('Could be you') &&
-                name !== 'Percy' && // Railway mascot
-                !name.toLowerCase().includes('placeholder') &&
-                !name.toLowerCase().includes('logo') &&
-                !name.toLowerCase().includes('icon')
-            ) {
-              // Filter out investors/advisors (they have "Image of" prefix)
-              // Only count direct team members (first names or "Name Lastname" format)
-              if (!name.startsWith('Image of')) {
-                uniqueNames.add(name);
-              }
-            }
-          }
-          
-          const count = uniqueNames.size;
-          
-          // Sanity check - we must have found at least one person
-          if (count > 0) {
-            return new Response(JSON.stringify({ count }), {
-              headers: { 'Content-Type': 'application/json' }
-            });
-          }
-        }
-        
-        // Fallback to known accurate count if scraping fails
-        return new Response(JSON.stringify({ count: 32 }), {
-          headers: { 'Content-Type': 'application/json' }
-        });
-      } catch (error) {
-        console.error('Error fetching Railway team count:', error);
-        // Return fallback count  
-        return new Response(JSON.stringify({ count: 32 }), {
-          headers: { 'Content-Type': 'application/json' }
-        });
-      }
+      return new Response(JSON.stringify({ count: await getTeamCount() }), {
+        headers: { 'Content-Type': 'application/json' }
+      });
     }
   
     // Serve cached client bundle
@@ -456,8 +454,8 @@ const server = Bun.serve({
     }
   
     // Server-side render with cached state
-    const regions = await getInitialState();
-    const content = renderToString(<Counter regions={regions} currentRegion={REGION} />);
+    const [regions, teamCount] = await Promise.all([getInitialState(), getTeamCount()]);
+    const content = renderToString(<Counter regions={regions} currentRegion={REGION} teamCount={teamCount} />);
     
     return new Response(
       `<!DOCTYPE html>
@@ -677,7 +675,8 @@ const server = Bun.serve({
             <script>
               window.__INITIAL_DATA__ = {
                 regions: ${JSON.stringify(regions)},
-                currentRegion: "${REGION}"
+                currentRegion: "${REGION}",
+                teamCount: ${teamCount}
               };
             </script>
           </body>

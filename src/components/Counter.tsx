@@ -3,7 +3,6 @@ import { Color } from "three";
 import * as THREE from 'three';
 import { countries } from "./countries";
 import { applyDeviceOffset } from "./fingerprint";
-import { getRailwayTeamCount } from "../utils/railway-team";
 
 interface RegionData {
   region: string;
@@ -29,6 +28,7 @@ interface Connection {
 interface CounterProps {
   regions: RegionData[];
   currentRegion: string;
+  teamCount: number;
 }
 
 interface GlobeVizProps {
@@ -632,7 +632,7 @@ const getAnimationDuration = (lat1: number, lng1: number, lat2: number, lng2: nu
   return baseDuration;
 };
 
-export function Counter({ regions, currentRegion }: CounterProps) {
+export function Counter({ regions, currentRegion, teamCount }: CounterProps) {
   const [localRegions, setLocalRegions] = React.useState(regions);
   const [connections, setConnections] = React.useState<Connection[]>([]);
   const [shootingStars, setShootingStars] = React.useState<ShootingStar[]>([]);
@@ -640,7 +640,6 @@ export function Counter({ regions, currentRegion }: CounterProps) {
   const [ws, setWs] = React.useState<WebSocket | null>(null);
   const [status, setStatus] = React.useState("loading");
   const [userLocation, setUserLocation] = React.useState<{ lat: number; lng: number } | null>(null);
-  const [teamCount, setTeamCount] = React.useState(25);
   const [contentExpanded, setContentExpanded] = React.useState(false);
   const initialConnection = React.useRef(true);
 
@@ -738,11 +737,6 @@ export function Counter({ regions, currentRegion }: CounterProps) {
     connections.map(conn => ({ lat: conn.from.lat, lng: conn.from.lng })),
     [connections]
   );
-
-  // Fetch team count on mount
-  useEffect(() => {
-    getRailwayTeamCount().then(setTeamCount);
-  }, []);
 
   useEffect(() => {
     let reconnectTimer: number;

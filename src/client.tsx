@@ -8,14 +8,15 @@ declare global {
     __INITIAL_DATA__: {
       regions: Array<RegionData>;
       currentRegion: string;
+      teamCount: number;
     };
   }
 }
 
 const root = document.getElementById("root");
 if (root) {
-  const { regions, currentRegion } = window.__INITIAL_DATA__;
-  hydrateRoot(root, <Counter regions={regions} currentRegion={currentRegion} />);
+  const { regions, currentRegion, teamCount } = window.__INITIAL_DATA__;
+  hydrateRoot(root, <Counter regions={regions} currentRegion={currentRegion} teamCount={teamCount} />);
 }
 
 // Dev hot reload - reload when server restarts
